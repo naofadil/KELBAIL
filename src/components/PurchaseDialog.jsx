@@ -1,69 +1,48 @@
 import { useMemo, useState } from 'react'
-import { Minus, Plus, Phone, Copy, LoaderCircle, CircleCheck, Check, ShieldCheck, Wallet, CircleAlert } from 'lucide-react'
+import { Minus, Plus, LoaderCircle, CircleAlert, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { eventCountry, operatorsFor, ussdCode } from '@/lib/geo'
+import { eventCountry, operatorsFor } from '@/lib/geo'
 import { eventStatus } from '@/lib/utils'
 import { MAX_TICKETS_PER_PERSON } from '@/api/client'
-import { supportsApplePay, supportsGooglePay, payWithGooglePay } from '@/lib/payments'
-
-/** Numéro marchand Kel Bail, identique à celui de l'application d'origine. */
-const MERCHANT = '5773017'
+import { getCheckoutMode } from '@/lib/checkoutPolicy'
 
 export default function PurchaseDialog({ open, onOpenChange, event, onConfirm, defaultName = '' }) {
   const [quantity, setQuantity] = useState(1)
   const [buyerName, setBuyerName] = useState(defaultName)
   const [step, setStep] = useState('details')
   const [sending, setSending] = useState(false)
-  const [method, setMethod] = useState('mobile_money')
+  const checkoutMode = getCheckoutMode(import.meta.env)
 
   const country = eventCountry(event)
   const operators = useMemo(() => operatorsFor(country), [country])
   const [operator, setOperator] = useState(operators[0])
-  const googlePayOk = useMemo(() => supportsGooglePay(), [])
-  const applePayOk = useMemo(() => supportsApplePay(), [])
 
   const { remaining } = eventStatus(event)
   const maxQty = Math.max(1, Math.min(MAX_TICKETS_PER_PERSON, remaining))
   const total = (event?.ticket_price || 0) * quantity
-  const code = ussdCode(operator, MERCHANT, total)
-
-  const copy = () => { navigator.clipboard?.writeText(code); toast.success('Code copié !') }
-  const dial = () => { window.location.href = `tel:${encodeURIComponent(code)}` }
-
-  const confirmPayment = async () => {
+  const simulateRequest = async () => {
+    if (checkoutMode !== 'demo') {
+      toast.error('Billetterie indisponible : un serveur de paiement sécurisé doit être configuré.')
+      return
+    }
     try {
       setSending(true)
       await onConfirm({
         quantity, buyerName: buyerName.trim(), totalPrice: total,
-        operator: operator.name, ussdCode: code, paymentMethod: 'mobile_money',
+        operator: 'Démonstration', ussdCode: null, paymentMethod: 'demo',
       })
-      setStep('confirmed')
+      setStep('submitted')
     } catch (e) {
-      toast.error(e.message || "Erreur lors de l'envoi du billet")
-    } finally { setSending(false) }
-  }
-
-  const payWithWallet = async () => {
-    try {
-      setSending(true)
-      const result = await payWithGooglePay({ amount: total, label: event?.title })
-      await onConfirm({
-        quantity, buyerName: buyerName.trim(), totalPrice: total,
-        operator: 'Google Pay', ussdCode: null,
-        paymentMethod: 'google_pay', paymentToken: JSON.stringify(result.token),
-      })
-      setStep('confirmed')
-    } catch (e) {
-      if (e?.name !== 'AbortError') toast.error(e.message || 'Paiement Google Pay annulé')
+      toast.error(e.message || "Impossible d'enregistrer la demande de démonstration")
     } finally { setSending(false) }
   }
 
   const close = () => {
-    setStep('details'); setQuantity(1); setBuyerName(defaultName); setSending(false); setMethod('mobile_money')
+    setStep('details'); setQuantity(1); setBuyerName(defaultName); setSending(false);
     onOpenChange(false)
   }
 
@@ -120,9 +99,9 @@ export default function PurchaseDialog({ open, onOpenChange, event, onConfirm, d
 
               <Button
                 className="w-full bg-primary text-primary-foreground hover:bg-primary/90 h-12 text-base font-semibold rounded-xl"
-                onClick={() => setStep('payment')} disabled={!buyerName.trim()}
+                onClick={() => setStep('payment')} disabled={!buyerName.trim() || checkoutMode !== 'demo'}
               >
-                Continuer vers le paiement
+                {checkoutMode === 'demo' ? 'Simuler une réservation' : 'Billetterie temporairement indisponible'}
               </Button>
             </div>
           </>
@@ -131,150 +110,55 @@ export default function PurchaseDialog({ open, onOpenChange, event, onConfirm, d
         {step === 'payment' && (
           <>
             <DialogHeader>
-              <DialogTitle className="text-foreground">Paiement</DialogTitle>
+              <DialogTitle className="text-foreground">Simulation de réservation</DialogTitle>
               <DialogDescription className="text-muted-foreground">
                 {total.toLocaleString('fr-FR')} F CFA · {event?.title}
               </DialogDescription>
             </DialogHeader>
-
             <div className="space-y-4 mt-2">
-              {(googlePayOk || applePayOk) && (
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setMethod('mobile_money')}
-                    className={`flex-1 flex flex-col items-center gap-1.5 py-2.5 rounded-xl border text-xs font-medium transition-all ${
-                      method === 'mobile_money' ? 'bg-primary/10 border-primary/40 text-foreground' : 'bg-secondary border-border/50 text-muted-foreground'
-                    }`}
-                  ><Phone className="w-4 h-4" />Mobile Money</button>
-                  {googlePayOk && (
-                    <button
-                      onClick={() => setMethod('google_pay')}
-                      className={`flex-1 flex flex-col items-center gap-1.5 py-2.5 rounded-xl border text-xs font-medium transition-all ${
-                        method === 'google_pay' ? 'bg-primary/10 border-primary/40 text-foreground' : 'bg-secondary border-border/50 text-muted-foreground'
-                      }`}
-                    ><Wallet className="w-4 h-4" />Google Pay</button>
-                  )}
-                  {applePayOk && (
-                    <button
-                      onClick={() => setMethod('apple_pay')}
-                      className={`flex-1 flex flex-col items-center gap-1.5 py-2.5 rounded-xl border text-xs font-medium transition-all ${
-                        method === 'apple_pay' ? 'bg-primary/10 border-primary/40 text-foreground' : 'bg-secondary border-border/50 text-muted-foreground'
-                      }`}
-                    ><Wallet className="w-4 h-4" />Apple Pay</button>
-                  )}
+              <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-foreground">
+                <div className="flex items-start gap-2 font-semibold"><CircleAlert className="w-5 h-5 shrink-0" />
+                  Mode démonstration — aucun paiement n'est demandé.
                 </div>
-              )}
-
-              {method === 'mobile_money' && (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
-                    {operators.map((op) => (
-                      <button
-                        key={op.name} onClick={() => setOperator(op)}
-                        className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all ${
-                          operator.name === op.name ? 'bg-primary/10 border-primary/40 text-foreground' : 'bg-secondary border-border/50 text-muted-foreground'
-                        }`}
-                      >
-                        <span className={`truncate ${operator.name === op.name ? op.color : ''}`}>{op.name}</span>
-                        {operator.name === op.name && <Check className="w-4 h-4 text-primary flex-shrink-0" />}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="bg-secondary rounded-2xl p-5 text-center border border-border/50">
-                    <Phone className="w-9 h-9 text-primary mx-auto mb-3" />
-                    <p className="text-xs text-muted-foreground mb-2">Composez ce code {operator.name} :</p>
-                    <div className="bg-background rounded-xl p-4 border border-primary/30">
-                      <p className="text-xl font-mono font-bold text-primary tracking-wider break-all">{code}</p>
-                    </div>
-                    <div className="flex gap-2 justify-center mt-4">
-                      <button onClick={copy} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-sm font-medium">
-                        <Copy className="w-4 h-4" />Copier
-                      </button>
-                      <button onClick={dial} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors text-sm font-medium">
-                        <Phone className="w-4 h-4" />Composer
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="bg-accent/10 border border-accent/20 rounded-xl p-3 text-xs text-accent">
-                    <p className="font-semibold mb-1">Instructions :</p>
-                    <ol className="list-decimal list-inside space-y-0.5 text-accent/80">
-                      <li>Compose le code sur le numéro lié à ton compte {operator.name}</li>
-                      <li>Valide le paiement de {total.toLocaleString('fr-FR')} F CFA</li>
-                      <li>Reviens ici et confirme</li>
-                    </ol>
-                  </div>
-
-                  <div className="flex gap-3">
-                    <Button variant="outline" className="flex-1 border-border text-foreground hover:bg-secondary h-11 rounded-xl" onClick={() => setStep('details')}>
-                      Retour
-                    </Button>
-                    <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 h-11 rounded-xl font-semibold" onClick={confirmPayment} disabled={sending}>
-                      {sending ? <><LoaderCircle className="w-4 h-4 animate-spin mr-2" />Génération...</> : "J'ai payé ✓"}
-                    </Button>
-                  </div>
-                </>
-              )}
-
-              {method === 'google_pay' && (
-                <>
-                  <div className="bg-secondary rounded-2xl p-5 text-center border border-border/50">
-                    <Wallet className="w-9 h-9 text-primary mx-auto mb-3" />
-                    <p className="text-sm text-foreground font-semibold mb-1">{total.toLocaleString('fr-FR')} F CFA</p>
-                    <p className="text-xs text-muted-foreground">La feuille de paiement Google Pay s'ouvrira pour confirmer.</p>
-                  </div>
-                  <div className="bg-accent/10 border border-accent/20 rounded-xl p-3 text-xs text-accent">
-                    Mode démonstration : Google Pay s'ouvre réellement, mais aucun prestataire de paiement n'est connecté — aucun fonds n'est débité.
-                  </div>
-                  <div className="flex gap-3">
-                    <Button variant="outline" className="flex-1 border-border text-foreground hover:bg-secondary h-11 rounded-xl" onClick={() => setStep('details')}>
-                      Retour
-                    </Button>
-                    <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 h-11 rounded-xl font-semibold" onClick={payWithWallet} disabled={sending}>
-                      {sending ? <><LoaderCircle className="w-4 h-4 animate-spin mr-2" />Ouverture...</> : 'Payer avec G Pay'}
-                    </Button>
-                  </div>
-                </>
-              )}
-
-              {method === 'apple_pay' && (
-                <>
-                  <div className="bg-secondary rounded-2xl p-5 text-center border border-border/50">
-                    <CircleAlert className="w-9 h-9 text-accent mx-auto mb-3" />
-                    <p className="text-sm text-foreground font-semibold mb-1">Apple Pay pas encore activable ici</p>
-                    <p className="text-xs text-muted-foreground">
-                      Apple exige un serveur qui valide la session de paiement directement auprès d'Apple (certificat marchand).
-                      Cette application n'a pas de serveur : Mobile Money ou Google Pay restent les moyens disponibles pour l'instant.
-                    </p>
-                  </div>
-                  <Button variant="outline" className="w-full border-border text-foreground hover:bg-secondary h-11 rounded-xl" onClick={() => setMethod('mobile_money')}>
-                    Utiliser Mobile Money
-                  </Button>
-                </>
-              )}
+                <p className="mt-2 text-muted-foreground">
+                  Ne transfère pas d'argent. Aucun numéro marchand, code USSD ou portefeuille bancaire n'est utilisé.
+                  Le billet créé restera en attente et ne permettra pas d'accéder à un événement réel.
+                </p>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {quantity} billet{quantity > 1 ? 's' : ''} de test · {operator?.name || 'Simulation'}.
+              </p>
+              <div className="flex gap-3">
+                <Button variant="outline" className="flex-1 border-border text-foreground h-11 rounded-xl" onClick={() => setStep('details')}>
+                  Retour
+                </Button>
+                <Button className="flex-1 bg-primary text-primary-foreground h-11 rounded-xl font-semibold"
+                  onClick={simulateRequest} disabled={sending}>
+                  {sending ? <><LoaderCircle className="w-4 h-4 animate-spin mr-2" />Enregistrement...</> : 'Créer un billet test'}
+                </Button>
+              </div>
             </div>
           </>
         )}
 
-        {step === 'confirmed' && (
+        {step === 'submitted' && (
           <div className="text-center py-4">
             <div className="w-16 h-16 rounded-full bg-primary/15 flex items-center justify-center mx-auto mb-4">
-              <CircleCheck className="w-8 h-8 text-primary" />
+              <CircleAlert className="w-8 h-8 text-primary" />
             </div>
-            <h3 className="text-xl font-bold text-foreground mb-2">Billet confirmé ! 🎉</h3>
+            <h3 className="text-xl font-bold text-foreground mb-2">Demande de test enregistrée</h3>
             <p className="text-sm text-muted-foreground mb-1">
               {quantity} billet{quantity > 1 ? 's' : ''} pour « {event?.title} »
             </p>
             <div className="bg-primary/10 border border-primary/20 rounded-lg p-3 mt-4 mb-4 text-left">
               <p className="text-xs text-primary flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                Ton QR code d'admission est disponible dans l'onglet Billets. Il n'est valable qu'une seule fois.
+                Ce billet est en attente : il n'a pas été payé ni validé par un serveur. Il ne donne aucun droit d'entrée.
               </p>
             </div>
             <Button
               className="w-full bg-primary text-primary-foreground hover:bg-primary/90 h-11 rounded-xl font-semibold"
-              onClick={() => { close(); window.location.href = '/billets' }}
+              onClick={() => { close(); window.location.hash = '#/billets' }}
             >
               Voir mes billets
             </Button>

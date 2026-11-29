@@ -14,6 +14,7 @@
  * devrait appliquer, pas comme une barrière infranchissable.
  */
 import QRCode from 'qrcode'
+import { assertDemoCheckout } from '@/lib/checkoutPolicy'
 import { makeCredentials, verifyPassword, randomToken } from '@/lib/crypto'
 import { PLATFORM_FEE_RATE } from '@/lib/utils'
 import {
@@ -479,7 +480,10 @@ const ops = {
    * Achat de billets. Vérifie le stock réel et le plafond par personne au
    * moment de l'écriture, et pas seulement dans l'interface.
    */
-  async purchase({ eventId, quantity, buyerName, operator, ussdCode, paymentMethod = 'mobile_money', paymentToken }) {
+  async purchase({ eventId, quantity, buyerName, operator, ussdCode, paymentMethod = 'demo', paymentToken }) {
+    // All public client-side purchases are DEMO-ONLY. A live payment must be
+    // confirmed server-to-server by the PSP before a ticket can become active.
+    assertDemoCheckout(import.meta.env, paymentMethod)
     const user = requireUser()
     load()
     const event = raw('Event').find((e) => e.id === eventId)
@@ -509,19 +513,18 @@ const ops = {
       event_id: eventId, buyer_email: user.email, buyer_name: buyerName.trim(),
       quantity: qty, total_price: qty * event.ticket_price,
       ticket_code: `TKT-${randomToken(4).toUpperCase()}`,
-      payment_code: ussdCode, operator, payment_method: paymentMethod,
-      payment_token: paymentToken ? String(paymentToken).slice(0, 500) : undefined,
+      payment_code: null, operator: 'Démonstration', payment_method: 'demo',
       status: 'en_attente',
     })
     event.tickets_sold = (event.tickets_sold || 0) + qty
     event.updated_date = now()
     persist()
 
-    // Le serveur enverrait ici le billet par email ; on génère le QR et on confirme.
-    await functions.invoke('sendTicketEmail', { ticketId: ticket.id })
+    // Aucun QR, email de validation ou statut payé tant que le serveur
+    // n'a pas confirmé un paiement réel (impossible dans ce mode démo).
     if (event.organizer_email) {
-      await notify(event.organizer_email, 'ticket_confirmation', 'Nouvelle vente',
-        `${buyerName} a acheté ${qty} billet(s) pour « ${event.title} »`, '/gestion')
+      await notify(event.organizer_email, 'reservation_demo', 'Réservation de démonstration',
+        `${buyerName} a simulé ${qty} billet(s) pour « ${event.title} »`, '/gestion')
     }
     return ticket
   },
@@ -775,25 +778,23 @@ const functions = {
   async invoke(name, payload = {}) {
     load()
     if (name !== 'sendTicketEmail') throw new ApiError(`Fonction inconnue : ${name}`, 404)
+    const user = requireUser()
     const ticket = raw('Ticket').find((t) => t.id === payload.ticketId)
     if (!ticket) throw new ApiError('Billet introuvable', 404)
-    // Format: KB:<code>:<id>  — lie le code visuel à l'ID base de données, rendant les captures d'écran clonable non vérifiables
+    // A user cannot mint an admission QR by invoking a client-side function.
+    if (ticket.status !== 'confirme' && ticket.status !== 'utilise') {
+      throw new ApiError('Billet non confirmé : QR d’admission interdit', 403)
+    }
+    if (ticket.buyer_email !== user.email) {
+      throw new ApiError('Billet non autorisé', 403)
+    }
     const qrPayload = `KB:${ticket.ticket_code}:${ticket.id}`
     const qr_code_url = await QRCode.toDataURL(qrPayload, {
       width: 400, margin: 1, color: { dark: '#000000', light: '#ffffff' },
     })
-    const wasPending = ticket.status === 'en_attente'
-    await entities.Ticket.update(ticket.id, {
-      qr_code_url, ...(wasPending ? { status: 'confirme' } : {}),
-    }, true)
-    if (wasPending) {
-      const event = raw('Event').find((e) => e.id === ticket.event_id)
-      await notify(ticket.buyer_email, 'ticket_confirmation', 'Billet confirmé',
-        `Ton billet pour « ${event?.title || "l'événement"} » est confirmé. Code : ${ticket.ticket_code}`,
-        '/billets')
-    }
-    return { data: { qr_code_url, email_sent: true } }
-  },
+    await entities.Ticket.update(ticket.id, { qr_code_url }, true)
+    return { data: { qr_code_url, email_sent: false } }
+  }
 }
 
 export const api = { auth, entities, ops, integrations, functions }

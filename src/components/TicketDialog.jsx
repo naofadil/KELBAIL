@@ -21,6 +21,8 @@ export default function TicketDialog({ open, onOpenChange, ticket, event }) {
   // Charger le QR à l'ouverture
   useEffect(() => {
     if (!open || !ticket) return
+    // Never generate or expose an admission QR for an unpaid reservation.
+    if (ticket.status !== 'confirme') { setQr(null); return }
     setQr(ticket.qr_code_url || null)
     setBrightMode(false)
     setShowHistory(false)
@@ -183,7 +185,7 @@ export default function TicketDialog({ open, onOpenChange, ticket, event }) {
                     isActive ? 'border-primary/30 bg-white' : 'border-border bg-secondary/50'
                   }`}
                 >
-                  {qr ? (
+                  {isActive && qr ? (
                     <div className="text-center space-y-2">
                       <img
                         src={qr} alt="QR Code"
@@ -195,7 +197,7 @@ export default function TicketDialog({ open, onOpenChange, ticket, event }) {
                   ) : (
                     <div className="text-center py-4">
                       <p className="text-3xl mb-2">📱</p>
-                      <p className="text-xs text-muted-foreground">Chargement du QR Code...</p>
+                      <p className="text-xs text-muted-foreground">{isActive ? 'Chargement du QR Code...' : 'QR indisponible : billet non confirmé'}</p>
                     </div>
                   )}
                 </div>
@@ -205,7 +207,7 @@ export default function TicketDialog({ open, onOpenChange, ticket, event }) {
               <div className="space-y-3">
                 <div><p className="text-xs text-muted-foreground mb-1">📍 Lieu</p><p className="text-sm font-medium text-foreground">{event.location}</p><p className="text-xs text-muted-foreground">{event.city}</p></div>
                 <div><p className="text-xs text-muted-foreground mb-1">🎫 Quantité</p><p className="text-sm font-medium text-foreground">{ticket.quantity} billet{ticket.quantity > 1 ? 's' : ''}</p></div>
-                <div><p className="text-xs text-muted-foreground mb-1">💰 Montant payé</p><p className="text-sm font-bold text-primary">{ticket.total_price?.toLocaleString('fr-FR')} FCFA</p></div>
+                <div><p className="text-xs text-muted-foreground mb-1">💰 {isActive || ticket.status === 'utilise' ? 'Montant payé' : 'Montant prévu (non payé)'}</p><p className="text-sm font-bold text-primary">{ticket.total_price?.toLocaleString('fr-FR')} FCFA</p></div>
               </div>
 
               {/* Statut */}
@@ -271,7 +273,7 @@ export default function TicketDialog({ open, onOpenChange, ticket, event }) {
 
               {/* Actions */}
               <div className="space-y-2 pt-2 print:hidden">
-                <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90 h-11 rounded-xl font-semibold flex items-center justify-center gap-2" onClick={download}>
+                <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90 h-11 rounded-xl font-semibold flex items-center justify-center gap-2" onClick={download} disabled={!isActive}>
                   <Download className="w-4 h-4" />Télécharger en PDF
                 </Button>
                 <Button variant="outline" className="w-full border-border text-foreground hover:bg-secondary h-11 rounded-xl font-semibold flex items-center justify-center gap-2" onClick={share}>
