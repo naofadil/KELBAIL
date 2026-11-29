@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { getCheckoutMode } from '@/lib/checkoutPolicy'
 import { HashRouter, Routes, Route } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
@@ -32,10 +33,16 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false,
 
 export default function App() {
   const [ready, setReady] = useState(() => sessionStorage.getItem('kelbail_splash') === '1')
+  const checkoutMode = getCheckoutMode(import.meta.env)
   const done = () => { sessionStorage.setItem('kelbail_splash', '1'); setReady(true) }
   return (
     <>
       {!ready && <SplashScreen onComplete={done} />}
+      <div role="status" className="text-center text-xs py-2 px-4 bg-amber-500/15 text-amber-200 border-b border-amber-500/20">
+        {checkoutMode === 'demo'
+          ? "DÉMONSTRATION — billets de test uniquement · aucun paiement réel"
+          : "PAIEMENTS DÉSACTIVÉS — backend sécurisé non configuré"}
+      </div>
       <QueryClientProvider client={queryClient}>
         <HashRouter>
           <Routes>
