@@ -14,6 +14,7 @@
  * devrait appliquer, pas comme une barrière infranchissable.
  */
 import QRCode from 'qrcode'
+import { assertDemoCheckout } from '@/lib/checkoutPolicy'
 import { makeCredentials, verifyPassword, randomToken } from '@/lib/crypto'
 import { PLATFORM_FEE_RATE } from '@/lib/utils'
 import {
@@ -422,7 +423,10 @@ const ops = {
    * Achat de billets. Vérifie le stock réel et le plafond par personne au
    * moment de l'écriture, et pas seulement dans l'interface.
    */
-  async purchase({ eventId, quantity, buyerName, operator, ussdCode, paymentMethod = 'mobile_money', paymentToken }) {
+  async purchase({ eventId, quantity, buyerName, operator, ussdCode, paymentMethod = 'demo', paymentToken }) {
+    // All public client-side purchases are DEMO-ONLY. A live payment must be
+    // confirmed server-to-server by the PSP before a ticket can become active.
+    assertDemoCheckout(import.meta.env, paymentMethod)
     const user = requireUser()
     load()
     const event = raw('Event').find((e) => e.id === eventId)
@@ -452,8 +456,7 @@ const ops = {
       event_id: eventId, buyer_email: user.email, buyer_name: buyerName.trim(),
       quantity: qty, total_price: qty * event.ticket_price,
       ticket_code: `TKT-${randomToken(4).toUpperCase()}`,
-      payment_code: ussdCode, operator, payment_method: paymentMethod,
-      payment_token: paymentToken ? String(paymentToken).slice(0, 500) : undefined,
+      payment_code: null, operator: 'Démonstration', payment_method: 'demo',
       status: 'en_attente',
     })
     event.tickets_sold = (event.tickets_sold || 0) + qty
