@@ -48,6 +48,42 @@ const PROTECTED_FIELDS = {
   Organizer: ['status', 'is_verified', 'rating', 'total_events'],
 }
 
+/**
+ * Collections « self-service » : un enregistrement appartient à un compte via
+ * ce champ, et seul ce compte peut en créer un à son propre nom. Sans ce
+ * contrôle, n'importe qui pouvait forger un favori, un abonnement, une
+ * inscription en liste d'attente ou un message au nom d'un autre compte
+ * (usurpation d'identité pour les messages, pollution de données pour le
+ * reste) simplement en appelant `entities.X.create` avec l'email de la
+ * victime au lieu du sien.
+ *
+ * `Notification` est volontairement absente : par conception, un compte doit
+ * pouvoir notifier un AUTRE compte (invitation au staff, demande
+ * d'approbation envoyée aux admins, aperçu d'un message reçu).
+ */
+const SELF_OWNED_ON_CREATE = {
+  Favorite: 'user_email',
+  Follow: 'user_email',
+  Waitlist: 'user_email',
+  AlertPreference: 'user_email',
+  Message: 'from_email',
+}
+
+/**
+ * Pour ces collections, seul le compte propriétaire du champ indiqué peut
+ * modifier/supprimer l'enregistrement — sinon n'importe qui pouvait marquer
+ * comme lue une notification ou un message d'un autre compte, ou supprimer
+ * son favori/abonnement.
+ */
+const SELF_OWNED_ON_WRITE = {
+  Favorite: 'user_email',
+  Follow: 'user_email',
+  Waitlist: 'user_email',
+  AlertPreference: 'user_email',
+  Notification: 'user_email',
+  Message: 'to_email', // seul le destinataire peut marquer un message comme lu
+}
+
 /** Plafond de billets par personne et par événement. */
 export const MAX_TICKETS_PER_PERSON = 10
 
@@ -170,6 +206,13 @@ function entity(name) {
           throw new ApiError('Demande de versement invalide', 403)
         }
       }
+      if (!_trusted && SELF_OWNED_ON_CREATE[name]) {
+        const user = requireUser()
+        const field = SELF_OWNED_ON_CREATE[name]
+        if (data[field] !== user.email) {
+          throw new ApiError("Cette action n'est permise que pour ton propre compte", 403)
+        }
+      }
       const item = {
         id: uid(), ...data,
         created_by: getSession()?.email || data.created_by || null,
@@ -200,6 +243,13 @@ function entity(name) {
       }
       const idx = db[name].findIndex((i) => i.id === id)
       if (idx === -1) throw new ApiError(`${name} introuvable`, 404)
+      if (!_trusted && SELF_OWNED_ON_WRITE[name]) {
+        const user = requireUser()
+        const field = SELF_OWNED_ON_WRITE[name]
+        if (db[name][idx][field] !== user.email) {
+          throw new ApiError('Tu ne peux modifier que tes propres données', 403)
+        }
+      }
       const patch = { ...data }
       if (name === 'User') SECRET_USER_FIELDS.forEach((f) => delete patch[f])
       if (!_trusted) (PROTECTED_FIELDS[name] || []).forEach((f) => delete patch[f])
@@ -220,6 +270,13 @@ function entity(name) {
         }
       } else if (LOCKED_COLLECTIONS.has(name) && !_trusted) {
         throw new ApiError('Suppression non autorisée par cette voie', 403)
+      } else if (!_trusted && SELF_OWNED_ON_WRITE[name]) {
+        const user = requireUser()
+        const field = SELF_OWNED_ON_WRITE[name]
+        const row = db[name].find((i) => i.id === id)
+        if (row && row[field] !== user.email) {
+          throw new ApiError('Tu ne peux supprimer que tes propres données', 403)
+        }
       }
       db[name] = db[name].filter((i) => i.id !== id)
       persist()
@@ -531,7 +588,7 @@ const ops = {
     if (opened > 0) {
       const waiting = raw('Waitlist').filter((w) => w.event_id === eventId && !w.notified)
       for (const w of waiting) {
-        await entities.Waitlist.update(w.id, { notified: true })
+        await entities.Waitlist.update(w.id, { notified: true }, true)
         await notify(w.user_email, 'new_event', 'Des places se libèrent 🎟️',
           `${opened} place(s) viennent d'être ouvertes pour « ${event.title} ».`, `/evenement/${eventId}`)
       }
