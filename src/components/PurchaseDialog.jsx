@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Minus, Plus, LoaderCircle, CircleAlert } from 'lucide-react'
+import { Minus, Plus, LoaderCircle, CircleAlert, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -42,7 +42,7 @@ export default function PurchaseDialog({ open, onOpenChange, event, onConfirm, d
   }
 
   const close = () => {
-    setStep('details'); setQuantity(1); setBuyerName(defaultName); setSending(false); 
+    setStep('details'); setQuantity(1); setBuyerName(defaultName); setSending(false);
     onOpenChange(false)
   }
 
