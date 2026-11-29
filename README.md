@@ -1,6 +1,6 @@
 # Kel Bail — Billets d'événements
 
-Reproduction de l'application **[kelbail.base44.app](https://kelbail.base44.app)**
+> **Sécurité / production (29 novembre 2026)** : cette version est un **prototype**, pas une billetterie prête à encaisser des paiements. Elle conserve une base locale au navigateur. Les ventes réelles sont bloquées par défaut et le mode `VITE_KELBAIL_MODE=demo` ne crée que des commandes de test en attente, sans paiement ni QR valide. Un socle Supabase sécurisé et des fonctions PayDunya sont fournis, mais **non déployés et non reliés au frontend**. Voir [le plan de mise en production](docs/PRODUCTION_SECURITY.md).\n\nReproduction de l'application **[kelbail.base44.app](https://kelbail.base44.app)**
 (billetterie d'événements en Afrique de l'Ouest, prix en F CFA, thème sombre),
 complétée par les pages qui étaient « en construction » sur l'original, par un
 filtrage pays et ville, et par plusieurs mécanismes repris des billetteries
