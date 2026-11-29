@@ -1,0 +1,7 @@
+# KELBAIL: public IPN handler verifies the payment with PayDunya's API.
+# User checkout enforces JWT at the gateway AND inside the function.
+[functions.kelbail-checkout]
+verify_jwt = true
+
+[functions.kelbail-paydunya-webhook]
+verify_jwt = false
